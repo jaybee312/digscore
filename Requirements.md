@@ -1,137 +1,98 @@
-# Drill Success Tracker (DST) - Requirements
+# DIG Score Reporting — Execution Plan (v0.9)
 
-## 1. Objective & Scope
-**Goal:** Standardize ingestion, normalization, scoring, and visualization of drill results across gold, silver, copper, uranium, lithium, nickel, and polymetallic projects.
+Repo: jaybee312/goldrush  
+Path (new): analytics/drill_success/
 
-**Primary Outcomes:**
-- Normalized **Drill Success Score (DSS)** at hole, program, and company level.
-- Dashboard for intercepts vs. cutoffs, resource growth, and market response.
-- Backtests linking drill campaigns to price performance and resource upgrades.
+---------------------------------------------------------------------
 
-**Out of Scope (MVP):**
-- Automated scraping of every explorer worldwide.
-- Metallurgy/process modeling beyond placeholders.
+## 0) Objective
+Create a weekly, cross-commodity drill-results report with a standardized **DIG Score** at the hole, program, and company levels, plus a leaderboard and “Top Hits” section.
 
----
+Success = one weekly HTML report + CSV exports, fed by simple CSV inputs (no scrapers in v0.9).
 
-## 2. Data Sources & Ingestion
-**Tier-1 (structured):**
-- Company press releases (drill results/assays).
-- NI 43-101 / JORC technical reports.
+---------------------------------------------------------------------
 
-**Tier-2 (semi-structured):**
-- Aggregators (Junior Mining Network, MiningDataOnline, S&P MI).
-- Community forums (CEO.ca) for early signals only.
+## 1) Directory Layout
+analytics/
+  drill_success/
+    data/
+      input/            # you paste new releases here as CSVs
+      processed/
+    config/
+      cutoff_config.yaml
+      scoring_config.yaml
+    output/
+      tables/
+      plots/
+      reports/
+    docs/
+      requirements.md
+      README.md
 
-**Approach:**
-- MVP: Manual CSV/JSON upload + regex parser.
-- V1: PR feeds, semi-automated parsing.
-- V2: Company-specific scrapers with validation queue.
+---------------------------------------------------------------------
 
----
+## 2) Inputs (CSV Schemas)
 
-## 3. Canonical Data Model
-- **companies:** company_id, name, ticker, exchange, stage  
-- **projects:** project_id, company_id, deposit_type, location, mining_method  
-- **releases:** release_id, project_id, date, title, url, raw_text  
-- **holes:** hole_id, release_id, hole_name, azimuth, dip, hole_type  
-- **intercepts:** interval_id, hole_id, from_m, to_m, thickness, grades_json, cutoff_basis  
-- **programs:** program_id, project_id, budget_usd, meters_drilled, start/end dates  
-- **resources:** resource_id, project_id, date, category, tonnes, grades_json, contained_metal  
-- **markets:** date, ticker, close, volume, market_cap, metal_prices_json  
+### 2.1 releases.csv (one row per press release)
+columns:
+- release_id (string; unique)
+- company (string)
+- ticker (string; e.g., TSX-V:ABC)
+- project (string)
+- release_date (YYYY-MM-DD)
+- url (string)
+- notes (string)
 
----
+example row:
+- HR25-113-PR, High Ridge Mining, TSX-V:HRM, High Ridge, 2025-09-18, https://..., Step-out 150m NE
 
-## 4. Parsing & Validation
-- Regex for intercepts: thickness + grade (e.g. "20m @ 2.5 g/t Au").  
-- Normalize grades to standard units (g/t, %, ppm).  
-- Validation: to_m > from_m, thickness checks, unit coercion.  
-- Store both original and normalized values for auditability.  
+### 2.2 intercepts.csv (one row per reported interval)
+columns:
+- release_id (string; FK to releases.csv)
+- hole_name (string)
+- from_m (numeric)
+- to_m (numeric)
+- thickness_m (numeric)    # if blank, compute to_m - from_m
+- apparent_true (A/T/Unknown)
+- commodity_grades_json (string JSON)  # e.g., {"Au_gpt":2.4,"Ag_gpt":18,"Cu_pct":0.12}
+- cutoff_basis (string)    # as stated by company if any
+- notes (string)
 
----
+example row:
+- HR25-113-PR, HR-25-113, 120.5, 160.5, 40.0, A, {"Au_gpt":2.4,"Ag_gpt":18,"Cu_pct":0.12}, OP Au cutoff 0.4 g/t, Step-out
 
-## 5. Normalization & Scoring
-**Commodity Cutoff Benchmarks (configurable):**
-- Gold: OP 0.3–0.5 g/t, UG 2.0 g/t  
-- Silver: OP 20–40 g/t  
-- Copper: OP 0.2–0.4%, UG 0.6–0.8%  
-- Uranium: Athabasca 0.1–0.3% U3O8; ISR 0.03–0.1%  
-- Lithium: 0.5–0.8% Li2O  
-- Nickel: 0.3–0.6% Ni  
+> Minimal weekly workflow = paste new rows into these two CSVs. Everything else is computed.
 
-**Intercept Quality Index (IQI):**  
-IQI = (NormGrade × Thickness)^α × ContinuityFactor × MultimetalBonus  
+---------------------------------------------------------------------
 
-- NormGrade = Grade ÷ Cutoff  
-- ContinuityFactor: 1.0 (<5m), 1.2 (5–20m), 1.5 (20–50m), 2.0 (50m+)  
-- MultimetalBonus = +0.1 per payable metal above cutoff (cap +0.3)  
-- α = 1.0 (tunable)  
+## 3) Config (edit in plain text)
 
-**Aggregation:**  
-- **PSS (Program Success Score):** Weighted sum of top-N IQIs + extension flags  
-- **DSS (Drill Success Score):** Time-decayed PSS (last 12 months), normalized 0–100  
-
----
-
-## 6. Additional Success Signals
-- Resource conversion (Inferred → Indicated → Measured)  
-- Strike/Depth extensions beyond resource wireframes  
-- Metallurgy placeholders (recovery factors)  
-- Permitting/logistics binary flags  
-
----
-
-## 7. Backtesting
-- Link release date to 3d/5d/20d/60d stock performance  
-- Grid-search α, continuity bins, decay to optimize precision@K  
-- Validate DSS top-decile outperformance vs. peers  
-
----
-
-## 8. Dashboard (MVP)
-**Pages:**
-1. **Today’s Hits:** New intercepts with IQI, metalEq, cutoff multiple  
-2. **Programs View:** PSS waterfall + static collar map  
-3. **Leaderboard:** DSS with sparkline and 60-day stock performance  
-4. **Resource Impact:** Contained metal change vs. last program  
-
-**Filters:** Commodity, deposit type, stage, region, thickness bins, cutoff multiple, date  
-**Exports:** CSV of intercepts + scores, PNG of charts  
-
----
-
-## 9. Alerts (V1)
-- **Tier-1:** IQI above 90th percentile  
-- **Tier-2:** ≥3 holes per release above 2× cutoff with ≥10m thickness  
-- **Momentum:** PSS rising across consecutive releases  
-
-Delivery: Email + Slack webhook  
-
----
-
-## 10. Architecture
-- **Data:** Postgres/DuckDB (JSONB for flexible grades)  
-- **ETL:** Python (pandas + regex) or R (tidyverse)  
-- **Scoring:** Shared functions in `drill_scoreR` (parse, compute IQI, aggregate)  
-- **Dashboard:** Streamlit/Shiny (MVP), scalable to Next.js  
-
----
-
-## 11. Config Files (examples)
-**cutoff_config.yaml**  
+### 3.1 config/cutoff_config.yaml
     defaults:
-      Au: {open_pit_gpt: [0.3, 0.5], underground_gpt: [2.0, 3.0]}
-      Ag: {open_pit_gpt: [20, 40]}
-      Cu: {open_pit_pct: [0.2, 0.4], underground_pct: [0.6, 0.8]}
-      U3O8: {athabasca_pct: [0.1, 0.3], isr_pct: [0.03, 0.1]}
-      Li2O: {pegmatite_pct: [0.5, 0.8]}
-    overrides: {}
+      Au:
+        open_pit_gpt: [0.3, 0.5]
+        underground_gpt: [2.0, 3.0]
+      Ag:
+        open_pit_gpt: [20, 40]
+      Cu:
+        open_pit_pct: [0.2, 0.4]
+        underground_pct: [0.6, 0.8]
+      U3O8:
+        athabasca_pct: [0.1, 0.3]
+        isr_pct: [0.03, 0.1]
+      Li2O:
+        pegmatite_pct: [0.5, 0.8]
+      Ni:
+        sulfide_pct: [0.3, 0.6]
+    overrides:
+      # optional per-project or per-company overrides
+      # "High Ridge": { Au: { open_pit_gpt: [0.4, 0.6] } }
 
-**scoring_config.yaml**  
+### 3.2 config/scoring_config.yaml
     alpha: 1.0
     continuity_bins:
-      - {min_m: 0, factor: 1.0}
-      - {min_m: 5, factor: 1.2}
+      - {min_m: 0,  factor: 1.0}
+      - {min_m: 5,  factor: 1.2}
       - {min_m: 20, factor: 1.5}
       - {min_m: 50, factor: 2.0}
     multimetal_bonus_per_metal: 0.1
@@ -139,35 +100,86 @@ Delivery: Email + Slack webhook
     time_decay_days: 180
     iqi_topN_per_program: 5
 
----
+---------------------------------------------------------------------
 
-## 12. Milestones & Acceptance Criteria
-- **M0 (2 weeks):** Data model + manual upload. Parser extracts ≥90% intercepts correctly. IQI computed  
-- **M1 (4 weeks):** PSS and DSS live. Leaderboards and filters  
-- **M2 (8 weeks):** Alerts and backtests. DSS predictive power validated  
-- **M3 (12 weeks):** Semi-auto ingestion + static maps  
+## 4) DIG Metrics (transparent math)
 
----
+**4.1 Normalize per interval**
+- Choose the *payable* metal or compute a simple **Metal-Equivalent** using 30–90d reference prices (MVP: price × grade; V1 adds recoveries/penalties).
+- Compute **NormGrade** = (grade or metal-eq) ÷ (relevant cutoff from config).
 
-## 13. KPIs
-- Coverage (# companies/projects tracked)  
-- Latency (<24h from PR to score)  
-- Parsing accuracy ≥90%  
-- DSS top-decile → higher 60-day returns  
-- Internal adoption (alerts/actioned)  
+**4.2 Intercept Quality Index (IQI)**
+- IQI = (NormGrade × Thickness_m)^alpha × ContinuityFactor × MultimetalBonus
+- ContinuityFactor by thickness bins (see config).
+- MultimetalBonus = 1 + min(cap, metals_above_cutoff × bonus_per_metal).
 
----
+**4.3 Program Success Score (PSS)**
+- PSS = weighted sum of **top N IQIs** in a program (+extension flags if available).
+- Optional flags: +X for step-outs >100m; +Y for “new zone” language in notes.
 
-## 14. Risks & Mitigations
-- **Inconsistent reporting:** store raw text + manual review  
-- **Metal-eq distortions:** use rolling averages, add sensitivity panel  
-- **Overfitting:** hold-out by company, keep scoring simple  
-- **Survivorship bias:** include failed/delisted explorers in backtests  
+**4.4 Drill Success Score (DSS) — company level**
+- DSS_t = Σ(PSS_i × exp(-days_since_i/ time_decay_days)) over last 12 months.
+- Normalize to 0–100 by peer percentile each week.
 
----
+---------------------------------------------------------------------
 
-## 15. Extensions (Post-MVP)
-- Geospatial collar maps and cross-sections  
-- QA/QC (standards, blanks, duplicates)  
-- Permitting, infra, ESG overlay  
-- LLM-assisted text-to-intercepts with human verification  
+## 5) Weekly Outputs
+
+### 5.1 Tables (CSV)
+- output/tables/intercepts_scored.csv   # per interval: IQI & components
+- output/tables/programs_scored.csv     # per release/program: PSS
+- output/tables/companies_leaderboard.csv  # weekly DSS 0–100
+- output/tables/top_hits.csv            # p90+ IQI intervals this week
+
+### 5.2 Plots
+- Top Hits bar (IQI)
+- Company Leaderboard (DSS with 12-week sparkline)
+- Program Waterfall (contribution of top-N holes)
+
+### 5.3 Report (HTML)
+- “This Week’s Top Hits” (table + quick blurbs)
+- “Programs to Watch” (PSS>threshold)
+- “Company Leaderboard” (top 20 DSS)
+- Appendix: raw intervals (auditable)
+
+---------------------------------------------------------------------
+
+## 6) Operating Procedure (no code)
+
+1) **Update inputs**
+   - Append new **releases.csv** and **intercepts.csv** rows for the week.
+2) **Review configs**
+   - If deposit-type/cutoffs differ, add an override in cutoff_config.yaml.
+3) **Run weekly build**
+   - Use your existing pattern: 01_ingest → 02_score → 03_report (names TBD).
+4) **QA**
+   - Sanity: thickness_m = to_m − from_m; no negative/zero.
+   - At least one payable metal or metal-eq per row.
+   - Leaderboard refreshes; Top Hits not empty if you added intercepts.
+5) **Ship**
+   - Commit CSVs, plots, and HTML report.
+
+---------------------------------------------------------------------
+
+## 7) QA Checklist
+- Intervals: 100% have positive thickness and a normalized grade.
+- Units: g/t for precious; % for base/energy; ppm/percent consistent after normalization.
+- Scores: IQI rises with either higher NormGrade or Thickness (monotonicity spot-check).
+- Traceability: every scored interval links back to release_id and original note/url.
+
+---------------------------------------------------------------------
+
+## 8) Roadmap to v1.0 (post-MVP)
+- Price-driven metal-eq from your GoldRush price loaders (30/90d).
+- Step-out distance auto-calc (if collar coords available).
+- Alerts: Slack webhook when IQI exceeds p90 by deposit type.
+- Backtests: DSS decile vs. 60-day performance (company-holdout).
+
+---------------------------------------------------------------------
+
+## 9) Next Actions (you do now)
+- Create the folder skeleton in the repo.
+- Drop **releases.csv** and **intercepts.csv** with last 2–3 weeks.
+- Fill the two YAML config files with your defaults (copy from Section 3).
+- Ping me when those files are in — I’ll generate the first report wiring **without pushing any code until you explicitly ask**.
+
